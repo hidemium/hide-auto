@@ -22,7 +22,7 @@ description: "Workflow dùng profile Hidemium (Open & Connect chế độ otherA
 Tool `hidemium_import`:
 
 1. `preview{path}` trước — không ghi gì. Nói cho user bằng lời thường sẽ tạo gì: thư mục, các workflow, bao nhiêu bước cần kiểm tra.
-2. `import{path, folder?}` — lưu mọi script trong file vào một thư mục MỚI (không ghi đè). `role: child` = script được script khác trong cùng file gọi (Run Other Workflow).
+2. `import{path, folder?}` — lưu mọi script trong file vào một thư mục MỚI (không ghi đè). `role: child` = script được script khác trong cùng file gọi (Run Other Workflow), hoặc custom node Hidemium đi kèm file (chỗ gọi thành Set Variables cho biến đầu vào + Run Other Workflow).
 3. Bước Hidemium không có tương đương thành bước giữ chỗ có gắn cờ cần kiểm tra. Với mỗi workflow có `reviewNodeCount` > 0: `critic_review`, rồi sửa các bước đó trước khi chạy thử.
 4. Workflow có `locked: true` trong bản xem trước là script đang khoá mật khẩu trong Hidemium: bạn không nhập được file đó. Bảo user tự nhập bằng nút "Nhập workflow" — hộp nhập sẽ hỏi mật khẩu. Không bao giờ hỏi mật khẩu trong khung chat.
 

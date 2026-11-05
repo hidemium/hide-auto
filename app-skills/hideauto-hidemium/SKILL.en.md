@@ -22,7 +22,7 @@ description: "Workflows that use Hidemium profiles (Open & Connect mode otherApp
 Tool `hidemium_import`:
 
 1. `preview{path}` first — writes nothing. Tell the user in plain words what will be created: the folder, the workflows, and how many steps need review.
-2. `import{path, folder?}` — saves every script of the file into a NEW folder (never overwrites). `role: child` = a script called by another script of the same file (Run Other Workflow).
+2. `import{path, folder?}` — saves every script of the file into a NEW folder (never overwrites). `role: child` = a script called by another script of the same file (Run Other Workflow), or a Hidemium custom node bundled in the file (its call becomes Set Variables for its inputs + Run Other Workflow).
 3. Steps Hidemium has no equivalent for become placeholders flagged for review. For every workflow with `reviewNodeCount` > 0: `critic_review`, then fix those steps before any test run.
 4. A workflow with `locked: true` in the preview is password-protected in Hidemium: you cannot import that file. Tell the user to import it themselves with the Import workflow button — the import dialog asks for the password. Never ask for the password in chat.
 
