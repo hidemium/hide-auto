@@ -30,7 +30,7 @@ Before editing the graph, ask the user via `ask_user` (with ready-made options).
    - "Yes, a local file (.xlsx/.csv/.txt)" → ask for the full path.
    - "Not yet" → should the workflow generate them (`random` node; only fits tasks like sign-ups), or will the user prepare a file from a **column template** (§2d)?
 2. (If part B applies) **Log each run's results to a spreadsheet?** State the benefit (review what was done, success/failure, avoid duplicates, easy filter/export) and propose the columns (§4).
-3. **Google Sheet or local file?** Recommend Google Sheet for multiple threads (parallel-safe writes — `hideauto-shared-data-files` §3). Writing to a Google Sheet needs a Service Account JSON and the sheet shared with the Service Account's email; reading needs the sheet set to "anyone with the link can view".
+3. **Google Sheet or local file?** A local file is fine for parallel threads (writes are locked per file — `hideauto-shared-data-files` §3); recommend Google Sheet only for large volume, multiple machines, or live editing while running. Writing to a Google Sheet needs a Service Account JSON and the sheet shared with the Service Account's email; reading needs the sheet set to "anyone with the link can view".
 
 If the request already answers these, **do not ask again**. If the user declines result logging, respect it and mention once that it can be added later.
 
@@ -54,7 +54,7 @@ If the request already answers these, **do not ask again**. If the user declines
 - File path / sheet link / tab name → workflow **variables** (`variable_manage`); nodes use `{{key}}`.
 - **Spreadsheet (.xlsx/.csv/Google):** a `readSpreadsheet` node placed **before** the nodes that use the data; `readSpreadsheetColumns` maps each needed column → a clearly named variable (`email`, `password`…); later nodes use `{{email}}`, `{{password}}`.
 - **Lists consumed across runs** (almost always) → apply claim → verify → mark from `hideauto-shared-data-files` §2: needs `status` (`new`) and `row` columns. If missing → tell the user to add them (or add them yourself for a local file you may edit). Use `spreadsheet_inspect` `mode: "match"` with condition `status = new` to check how many usable rows remain.
-- **.txt file, one item per line:** `readFile` (`readFileMode: "random"` + `readFileDeleteLineAfterRead: true` for a shared list — see limits in `hideauto-shared-data-files` §3), then split the line parts (`email|password|…`) into variables with a suitable node (`extractionInText` / `runJs`). If the workflow runs multiple threads, suggest moving the list to a Google Sheet so rows can be marked.
+- **.txt file, one item per line:** `readFile` (`readFileMode: "random"` + `readFileDeleteLineAfterRead: true` for a shared list — see limits in `hideauto-shared-data-files` §3), then split the line parts (`email|password|…`) into variables with a suitable node (`extractionInText` / `runJs`). `random` + delete-line is safe across threads (atomic under the file lock); if the user needs `used`/`failed` marks or history, suggest a spreadsheet list instead.
 - The read node's `error` branch (out of data / unreadable file) → `addLog` with a clear reason → stop. Never continue with empty variables.
 - Take the full field set from the node template (`graph_get_templates`) — do not guess. Run `run_test` to confirm the data is read correctly (`addLog` a non-sensitive column, e.g. `{{email}}`).
 
@@ -93,7 +93,7 @@ How:
 - Timestamp: there is no built-in time variable → use `runJs` `return new Date().toLocaleString('sv-SE')` saved to `run_time` (`runJsSaveResultTo`).
 - Log **failures too**: the `error` branches of the main steps lead to an append node with `status = failed` (and mark `failed:` in the input list). Failed rows matter as much as successful ones.
 - Log results **as soon as they exist** (e.g. right after an account is created), not only at the end — if a later step fails, the created info is not lost.
-- Multiple threads: use Google Sheet append, or one file per thread (`hideauto-shared-data-files` §3). Never let multiple threads write the same local file.
+- Multiple threads: appending to the same local file is OK (locked per file); use one file per thread when output is big/per-profile, or Google Sheet append for large volume (`hideauto-shared-data-files` §3).
 - Keep the result sheet path/URL in variables (e.g. `result_sheet`, `result_tab`).
 
 ## 5. Notes for the user

@@ -30,7 +30,7 @@ Trước khi sửa graph, hỏi user bằng `ask_user` (có sẵn lựa chọn).
    - "Có, file trên máy (.xlsx/.csv/.txt)" → xin đường dẫn đầy đủ.
    - "Chưa có" → hỏi workflow tự sinh (node `random`, chỉ hợp với việc như đăng ký) hay user sẽ chuẩn bị file theo **mẫu cột** (§2c).
 2. (Nếu có phần B) **Có muốn ghi kết quả mỗi lượt chạy vào trang tính không?** Nêu lợi ích (xem lại cái đã làm, thành công/lỗi, không làm trùng, dễ lọc/xuất) và đề xuất sẵn cột (§4).
-3. **Google Sheet hay file trên máy?** Khuyên Google Sheet nếu chạy nhiều luồng (ghi song song an toàn — `hideauto-shared-data-files` §3). Ghi vào Google Sheet cần Service Account JSON và phải chia sẻ sheet cho email của Service Account; đọc thì sheet phải để "ai có link đều xem được".
+3. **Google Sheet hay file trên máy?** File local dùng được khi chạy nhiều luồng (ghi được khoá theo từng file — `hideauto-shared-data-files` §3); chỉ khuyên Google Sheet khi khối lượng lớn, dùng nhiều máy, hoặc muốn sửa trực tiếp lúc đang chạy. Ghi vào Google Sheet cần Service Account JSON và phải chia sẻ sheet cho email của Service Account; đọc thì sheet phải để "ai có link đều xem được".
 
 Nếu yêu cầu của user đã trả lời sẵn thì **không hỏi lại**. User từ chối ghi kết quả → tôn trọng, chỉ nhắc một lần là thêm sau được.
 
@@ -54,7 +54,7 @@ Nếu yêu cầu của user đã trả lời sẵn thì **không hỏi lại**. 
 - Đường dẫn file / link sheet / tên tab → **biến** của workflow (`variable_manage`), node dùng `{{key}}`.
 - **Spreadsheet (.xlsx/.csv/Google):** node `readSpreadsheet` đặt **trước** các node dùng dữ liệu; `readSpreadsheetColumns` map từng cột cần → biến tên rõ nghĩa (`email`, `password`…); các node sau dùng `{{email}}`, `{{password}}`.
 - **Danh sách dùng cho nhiều lượt chạy** (gần như luôn vậy) → áp dụng claim → verify → mark của `hideauto-shared-data-files` §2: cần cột `status` (`new`) và `row`. File chưa có → báo user thêm (hoặc tự thêm nếu là file local được phép sửa). Dùng `spreadsheet_inspect` `mode: "match"` với điều kiện `status = new` để kiểm còn bao nhiêu dòng dùng được.
-- **File .txt một mục một dòng:** `readFile` (`readFileMode: "random"` + `readFileDeleteLineAfterRead: true` cho danh sách dùng chung — xem giới hạn ở `hideauto-shared-data-files` §3), rồi tách các phần của dòng (`email|password|…`) ra biến bằng node phù hợp (`extractionInText` / `runJs`). Nếu workflow chạy nhiều luồng, đề xuất user chuyển danh sách sang Google Sheet để đánh dấu được.
+- **File .txt một mục một dòng:** `readFile` (`readFileMode: "random"` + `readFileDeleteLineAfterRead: true` cho danh sách dùng chung — xem giới hạn ở `hideauto-shared-data-files` §3), rồi tách các phần của dòng (`email|password|…`) ra biến bằng node phù hợp (`extractionInText` / `runJs`). `random` + xoá dòng an toàn giữa các luồng (nguyên tử dưới khoá file); nếu user cần dấu `used`/`failed` hoặc lịch sử, đề xuất dùng danh sách dạng bảng tính.
 - Nhánh `error` của node đọc (hết dữ liệu / không đọc được file) → `addLog` rõ lý do → stop. Không chạy tiếp với biến rỗng.
 - Lấy field đầy đủ từ template node (`graph_get_templates`), đừng đoán. Chạy thử `run_test` để chắc dữ liệu đọc ra đúng (`addLog` in ra cột không nhạy cảm, vd `{{email}}`).
 
@@ -93,7 +93,7 @@ Cách làm:
 - Thời điểm: không có biến thời gian sẵn → dùng `runJs` `return new Date().toLocaleString('sv-SE')` lưu vào `run_time` (`runJsSaveResultTo`).
 - Ghi **cả khi lỗi**: nhánh `error` của các bước chính dẫn tới một node append với `status = failed` (và cập nhật `failed:` ở danh sách đầu vào). Dòng lỗi cũng quan trọng như dòng thành công.
 - Ghi kết quả **ngay khi có** thông tin mới (vd vừa tạo xong tài khoản), đừng dồn tới cuối workflow — bước sau lỗi thì thông tin đã tạo vẫn không mất.
-- Nhiều luồng: dùng Google Sheet append, hoặc mỗi luồng một file (`hideauto-shared-data-files` §3). Không cho nhiều luồng ghi chung một file local.
+- Nhiều luồng: append chung một file local được (khoá theo từng file); mỗi luồng một file khi output lớn/theo profile, hoặc Google Sheet append khi khối lượng lớn (`hideauto-shared-data-files` §3).
 - Đường dẫn / URL sheet kết quả để trong biến (vd `result_sheet`, `result_tab`).
 
 ## 5. Lưu ý với user

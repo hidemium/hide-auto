@@ -12,7 +12,7 @@ description: "Quy tắc bắt buộc khi xây workflow HideAuto có node đọc/
 Workflow HideAuto không chạy một lần rồi thôi — cùng một workflow sẽ được chạy **nhiều luồng cùng lúc** (mỗi luồng một profile, mỗi luồng là một process riêng). Các luồng **không chia sẻ biến**, nhưng **dùng chung file/sheet**. Hệ quả:
 
 - Hai luồng đọc cùng một danh sách sẽ lấy **cùng một dòng** nếu không đánh dấu.
-- Hai luồng ghi cùng một file local cùng lúc sẽ **ghi đè mất** dữ liệu của nhau.
+- Ghi file local của các luồng khác nhau được app xếp hàng (khoá theo từng file, xem §3) nên **không** ghi đè nhau. Nhưng hai luồng vẫn có thể chọn **cùng một dòng** (race logic, không phải race file) — vẫn bắt buộc đánh dấu.
 
 → **Luôn thiết kế như thể đang chạy song song, kể cả khi user không yêu cầu.** Lúc chạy thử (`run_test`) chỉ có 1 luồng nên lỗi race KHÔNG lộ ra — đừng lấy "test chạy ổn" làm bằng chứng là an toàn.
 
@@ -123,18 +123,21 @@ Vòng "verify thất bại → quay lại bước 2" phải có giới hạn: d�
 
 ## 3. File local (.xlsx / .csv / .txt / .json) — cẩn thận khi nhiều luồng
 
-**Mọi node ghi file local đều đọc cả file rồi ghi đè cả file** (kể cả `writeFile` chế độ `append` và `writeSpreadsheet` ghi ô / append trên file local). Hai luồng ghi cùng lúc → bản ghi sau xoá mất thay đổi của bản ghi trước (mất dòng kết quả, mất dấu `claimed`/`used` của dòng khác).
+Mọi node đọc/ghi file local (`readFile`, `writeFile` kể cả `append`, `readSpreadsheet`, `writeSpreadsheet` trên .xlsx/.csv) chạy trọn chu trình đọc-sửa-ghi **dưới khoá theo từng file** trong app: các luồng xếp hàng theo đường dẫn, nên ghi song song từ nhiều luồng/workflow **không ghi đè nhau** (không mất dòng kết quả, không mất dấu `claimed`/`used`). Một luồng chờ khoá tối đa 5 phút, quá thì báo lỗi "File is busy".
+
+Những thứ vẫn CHƯA được che:
+- **Race logic:** hai luồng có thể cùng đọc một dòng `new` trước khi ai ghi → §2 claim → verify → mark vẫn bắt buộc.
+- **Ngoài khoá của app:** user đang mở file bằng Excel/chương trình khác, hoặc tiến trình khác (vd bản app khác) ghi cùng file. Dặn user đóng file khi workflow chạy.
+- **Khối lượng rất lớn / nhiều máy:** mỗi lần ghi viết lại cả file nên chậm dần khi file to. Khối lượng lớn hoặc dữ liệu dùng chung giữa nhiều máy → đề xuất Google Sheet (ghi theo ô / append phía server).
 
 Vì vậy:
 
-1. **Danh sách dữ liệu dùng chung nhiều luồng → ưu tiên Google Sheet.** Google ghi theo từng ô/append phía server, không ghi đè các dòng khác. Nếu user đưa file local và workflow sẽ chạy song song, **đề xuất chuyển sang Google Sheet** và giải thích lý do.
-2. Nếu buộc phải dùng file local cho danh sách dùng chung: vẫn áp dụng đầy đủ §2 (claim → verify → mark) để giảm trùng, và **báo rõ cho user** là vẫn còn rủi ro khi nhiều luồng ghi cùng lúc.
-3. **Ghi kết quả (output) không bao giờ cho nhiều luồng ghi chung một file local.** Chọn một trong hai:
-   - Mỗi luồng một file: đặt tên theo token/profile, vd `writeFileOutputPath` = `{{result_dir}}/result-{{claim_token}}.csv` (hoặc `{{profile_uuid}}` nếu node `openConnect` đã chạy trước).
-   - Hoặc append vào Google Sheet (`writeSpreadsheet`, `writeSpreadsheetAppendLastRow: true`, source `googleSheet`).
+1. **File .xlsx/.csv local dùng được khi chạy song song.** Không ép sang Google Sheet với danh sách cỡ bình thường; chỉ đề xuất khi khối lượng lớn, dùng nhiều máy, hoặc user muốn sửa dữ liệu trực tiếp lúc workflow đang chạy.
+2. Danh sách dùng chung nằm trong file local: áp dụng đầy đủ §2 (claim → verify → mark). Nói ngắn gọn với user: đừng mở file bằng Excel khi đang chạy.
+3. **Ghi kết quả:** nhiều luồng được phép append vào cùng một file local (ghi đã xếp hàng). Mỗi luồng một file (vd `writeFileOutputPath` = `{{result_dir}}/result-{{claim_token}}.csv`, hoặc `{{profile_uuid}}` nếu node `openConnect` đã chạy trước) vẫn là lựa chọn tốt khi output lớn hoặc cần tách theo profile; khối lượng lớn thì append vào Google Sheet (`writeSpreadsheet`, `writeSpreadsheetAppendLastRow: true`, source `googleSheet`).
 4. **`readFile` (danh sách .txt mỗi dòng một mục):**
    - Không dùng `readFileMode: "at"` với số dòng cố định cho danh sách dùng chung — mọi luồng lấy cùng dòng.
-   - Nếu buộc dùng file .txt: `readFileMode: "random"` + `readFileDeleteLineAfterRead: true` (lấy rồi xoá khỏi file) để giảm trùng; nói với user đây chỉ là giảm, không loại bỏ hoàn toàn trùng/mất dòng. Không có dấu `used` nên muốn giữ lịch sử thì ghi mục đã dùng ra file riêng theo luồng (mục 3).
+   - Danh sách .txt dùng chung: `readFileMode: "random"` + `readFileDeleteLineAfterRead: true` (lấy rồi xoá khỏi file). Việc lấy-và-xoá là nguyên tử dưới khoá file nên các luồng không lấy trùng dòng. Không có dấu `used` nên muốn giữ lịch sử thì ghi mục đã dùng ra file/sheet khác.
    - **Không bao giờ** `readFileMode: "all"` + `readFileDeleteLineAfterRead: true` — luồng đầu tiên xoá sạch file.
 
 ---
@@ -144,6 +147,6 @@ Vì vậy:
 - [ ] Mọi đường dẫn file / URL sheet / tên sheet nằm trong biến, node chỉ dùng `{{key}}`.
 - [ ] Danh sách dùng chung: tìm theo `status == "new"`, claim ngay, verify bằng token, mark `used`/`failed` ở cả nhánh thành công lẫn mọi nhánh lỗi.
 - [ ] Vòng thử lại claim có giới hạn.
-- [ ] Không có hai luồng nào ghi chung một file local (output tách file theo luồng hoặc dùng Google Sheet).
+- [ ] File output: append chung một file local được (đã khoá); chỉ tách theo luồng/profile khi cần; khối lượng lớn dùng Google Sheet.
 - [ ] Đã chạy thử `run_test` (nhớ: test 1 luồng không chứng minh an toàn song song — kiểm bằng cách đọc lại sheet thấy `status` đổi đúng `claimed:` → `used:`).
-- [ ] Đã nói với user: cột `status`/`row` cần có, giá trị `new` cần điền sẵn, và (nếu dùng file local) rủi ro còn lại.
+- [ ] Đã nói với user: cột `status`/`row` cần có, giá trị `new` cần điền sẵn, và (nếu dùng file local) đừng mở file bằng Excel khi workflow đang chạy.

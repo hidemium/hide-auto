@@ -12,7 +12,7 @@ Read it whenever a workflow contains **any** of: `readFile`, `writeFile`, `readS
 A HideAuto workflow is not run once — the same workflow will run as **many threads at the same time** (one profile per thread, each thread its own process). Threads **do not share variables**, but they **do share files/sheets**. Consequences:
 
 - Two threads reading the same list will grab **the same row** unless rows are marked.
-- Two threads writing the same local file at the same time will **overwrite each other's data**.
+- Local file writes by different threads are serialized by the app (per-file lock, see §3), so they do **not** overwrite each other. But two threads can still pick **the same row** (a logic race, not a file race) — marking is still required.
 
 → **Always design as if running in parallel, even if the user did not ask for it.** `run_test` uses a single thread, so race bugs do NOT show up — "the test passed" is not proof of safety.
 
@@ -123,18 +123,21 @@ The "verify failed → back to step 2" loop must be bounded: `setVariables` incr
 
 ## 3. Local files (.xlsx / .csv / .txt / .json) — careful with parallel threads
 
-**Every node that writes a local file reads the whole file and overwrites the whole file** (including `writeFile` in `append` mode and `writeSpreadsheet` cell/append writes on local files). Two threads writing at once → the later write erases the earlier one's changes (lost result lines, lost `claimed`/`used` marks on other rows).
+Every node that reads or writes a local file (`readFile`, `writeFile` incl. `append`, `readSpreadsheet`, `writeSpreadsheet` on .xlsx/.csv) runs its whole read-modify-write **under a per-file lock** in the app: threads queue up per path, so writes from parallel threads/workflows **do not overwrite each other** (no lost result lines, no lost `claimed`/`used` marks). A thread waits up to 5 minutes for the lock, then fails with "File is busy".
+
+What is still NOT covered:
+- **Logic race:** two threads can read the same `new` row before either writes → §2 claim → verify → mark is still mandatory.
+- **Outside the app's lock:** the user has the file open in Excel/another program, or another process (e.g. a different app instance) writes the same file. Tell the user to close the file while the workflow runs.
+- **Very large volume / many machines:** every write rewrites the whole file, so it gets slow as the file grows. For large volumes, or data shared across machines, recommend Google Sheet (per-cell / server-side append).
 
 Therefore:
 
-1. **Shared data lists used by many threads → prefer Google Sheet.** Google writes per cell / server-side append and does not overwrite other rows. If the user provides a local file and the workflow will run in parallel, **suggest moving to Google Sheet** and explain why.
-2. If a local file must be used for a shared list: still apply §2 in full (claim → verify → mark) to reduce duplicates, and **tell the user clearly** that risk remains when several threads write at the same time.
-3. **Never let multiple threads write results into the same local file.** Pick one:
-   - One file per thread: name by token/profile, e.g. `writeFileOutputPath` = `{{result_dir}}/result-{{claim_token}}.csv` (or `{{profile_uuid}}` if an `openConnect` node ran earlier).
-   - Or append to a Google Sheet (`writeSpreadsheet`, `writeSpreadsheetAppendLastRow: true`, source `googleSheet`).
+1. **Local .xlsx/.csv is OK for parallel runs.** Do not insist on Google Sheet for a normal-size list; only suggest it for large volume, multi-machine use, or when the user wants to edit the data live while the workflow runs.
+2. For a shared list in a local file: apply §2 in full (claim → verify → mark). Tell the user briefly: do not open the file in Excel while running.
+3. **Writing results:** multiple threads may append to the same local file (writes are serialized). One file per thread (e.g. `writeFileOutputPath` = `{{result_dir}}/result-{{claim_token}}.csv`, or `{{profile_uuid}}` if an `openConnect` node ran earlier) is still a good choice when the output is big or must be split per profile; for large volume append to a Google Sheet (`writeSpreadsheet`, `writeSpreadsheetAppendLastRow: true`, source `googleSheet`).
 4. **`readFile` (.txt list, one item per line):**
    - Do not use `readFileMode: "at"` with a fixed line number for a shared list — every thread gets the same line.
-   - If a .txt file must be used: `readFileMode: "random"` + `readFileDeleteLineAfterRead: true` (take and remove) to reduce duplicates; tell the user this only reduces, not eliminates, duplicates/lost lines. There is no `used` marker, so to keep history write consumed items to a per-thread file (item 3).
+   - For a shared .txt list: `readFileMode: "random"` + `readFileDeleteLineAfterRead: true` (take and remove). The take-and-remove is atomic under the file lock, so threads do not get the same line. There is no `used` marker, so to keep history write consumed items to another file/sheet.
    - **Never** `readFileMode: "all"` + `readFileDeleteLineAfterRead: true` — the first thread wipes the file.
 
 ---
@@ -144,6 +147,6 @@ Therefore:
 - [ ] All file paths / sheet URLs / sheet names are variables; nodes only use `{{key}}`.
 - [ ] Shared lists: search by `status == "new"`, claim immediately, verify by token, mark `used`/`failed` on the success branch and on every error branch.
 - [ ] The claim retry loop is bounded.
-- [ ] No two threads write the same local file (per-thread output files or Google Sheet).
+- [ ] Output files: appending to one local file is OK (locked); split per thread/profile only when needed; Google Sheet for large volume.
 - [ ] `run_test` passed (remember: a single-thread test does not prove parallel safety — check by re-reading the sheet that `status` moved `claimed:` → `used:`).
-- [ ] Told the user: required `status`/`row` columns, pre-filled `new` values, and (if local files) the remaining risk.
+- [ ] Told the user: required `status`/`row` columns, pre-filled `new` values, and (if local files) not to open the file in Excel while the workflow runs.
